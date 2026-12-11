@@ -174,7 +174,7 @@ const mlabel=m=>{const[y,mo]=m.split('-');return['jan','fev','mar','abr','mai','
 function filtered(){
   const t=q.trim().toLowerCase();
   return items.filter(x=>(fMes==='todos'||(x.emissao||'').slice(0,7)===fMes)&&(fStatus==='todos'||status(x)===fStatus)
-    &&(!t||[x.codigo,x.descricao,x.nota,x.cotacao,x.pedido].some(v=>String(v||'').toLowerCase().includes(t))))
+    &&(!t||[x.codigo,x.descricao,x.descNota,x.nota,x.cotacao,x.pedido].some(v=>String(v||'').toLowerCase().includes(t))))
     .sort((a,b)=>String(b.emissao||b.createdAt||'').localeCompare(String(a.emissao||a.createdAt||''))||(b.createdAt||0)-(a.createdAt||0));
 }
 
@@ -252,6 +252,7 @@ function openForm(x){
     situacao:h('select',{class:'f'},h('option',{value:'',text:'Aberto',selected:!x?.naoAprovado&&!x?.comprado&&!x?.aprovado&&!x?.enviado}),h('option',{value:'en',text:'Enviado',selected:!!x?.enviado&&!x?.aprovado&&!x?.comprado&&!x?.naoAprovado}),h('option',{value:'ap',text:'Aprovado',selected:!!x?.aprovado&&!x?.comprado&&!x?.naoAprovado}),h('option',{value:'co',text:'Comprado',selected:!!x?.comprado&&!x?.naoAprovado}),h('option',{value:'na',text:'Não aprovado',selected:!!x?.naoAprovado})),
     link:h('input',{type:'url',value:x?.link||'',placeholder:'https://site-da-compra.com/produto',autocomplete:'off',inputmode:'url'}),
     descricao:h('input',{value:x?.descricao||'',placeholder:'Descrição do produto',autocomplete:'off'}),
+    descNota:h('textarea',{rows:'2',placeholder:'Descrição que vai na nota fiscal'}),
     qtd:h('input',{value:x?numIn(x.qtd):'1',inputmode:'decimal'}),
     compra:h('input',{value:x?numIn(x.compra):'',inputmode:'decimal',placeholder:'0,00'}),
     venda:h('input',{value:x?numIn(x.venda):'',inputmode:'decimal',placeholder:'0,00'}),
@@ -263,7 +264,7 @@ function openForm(x){
     pagoEm:h('input',{type:'date',value:x?.pagoEm||''}),
     obs:h('textarea',{rows:'2',placeholder:'Observação (opcional)'})
   };
-  f.obs.value=x?.obs||'';
+  f.obs.value=x?.obs||'';f.descNota.value=x?.descNota||'';
   if(ro)Object.values(f).forEach(i=>i.disabled=true);
   const prev=h('div',{class:'calc'});
   const cur=()=>{const o={qtd:parseBR(f.qtd.value),compra:parseBR(f.compra.value),venda:parseBR(f.venda.value),icmsPct:parseBR(f.icms.value),frete:parseBR(f.frete.value)};o.icms=+calc(o).icms.toFixed(2);return o};
@@ -288,7 +289,7 @@ function openForm(x){
   const snap=()=>JSON.stringify(Object.values(f).map(i=>i.value));const base=snap();
   const tryClose=()=>{if(snap()!==base&&!confirm('Há alterações não salvas. Fechar mesmo assim?'))return;close()};
   const L=(t,el)=>h('label',{class:'fld'},h('span',{text:t}),el);
-  const read=()=>({codigo:f.codigo.value.trim(),descricao:f.descricao.value.trim(),...cur(),cotacao:f.cotacao.value.trim(),pedido:f.pedido.value.trim(),cadastro:f.cadastro.value,naoAprovado:f.situacao.value==='na',comprado:f.situacao.value==='co',aprovado:f.situacao.value==='ap'||f.situacao.value==='co',enviado:['en','ap','co'].includes(f.situacao.value),link:f.link.value.trim(),nota:f.nota.value.trim(),emissao:f.emissao.value,
+  const read=()=>({codigo:f.codigo.value.trim(),descricao:f.descricao.value.trim(),...cur(),cotacao:f.cotacao.value.trim(),pedido:f.pedido.value.trim(),cadastro:f.cadastro.value,descNota:f.descNota.value.trim(),naoAprovado:f.situacao.value==='na',comprado:f.situacao.value==='co',aprovado:f.situacao.value==='ap'||f.situacao.value==='co',enviado:['en','ap','co'].includes(f.situacao.value),link:f.link.value.trim(),nota:f.nota.value.trim(),emissao:f.emissao.value,
     valorNota:parseBR(f.valorNota.value),pagoEm:f.pagoEm.value,obs:f.obs.value.trim()});
   const save=async()=>{
     const d=read();
@@ -309,6 +310,7 @@ function openForm(x){
     h('div',{class:'sheet',role:'dialog','aria-modal':'true'},h('h2',{text:x?'Lançamento':'Novo lançamento'}),
       h('div',{class:'sec',text:'Produto'}),
       h('div',{class:'g2'},L('Código',f.codigo),L('Quantidade',h('div',{class:'stepper'},h('button',{class:'btn',type:'button',text:'−','aria-label':'Diminuir quantidade',disabled:ro,onclick:()=>step(-1)}),f.qtd,h('button',{class:'btn',type:'button',text:'+','aria-label':'Aumentar quantidade',disabled:ro,onclick:()=>step(1)})))),L('Descrição do produto',f.descricao),
+      L('Descrição da nota fiscal',f.descNota),
       h('div',{class:'g2'},L('Nº da cotação',f.cotacao),L('Nº do pedido',f.pedido)),
       L('Link do site da compra',f.link),
       safeUrl(x?.link)?h('div',{class:'acts'},h('a',{class:'btn small',href:safeUrl(x.link),target:'_blank',rel:'noopener noreferrer',text:'Abrir site'})):null,
@@ -331,10 +333,10 @@ function openForm(x){
 }
 
 function exportCsv(list){
-  const hd=['Código','Descrição','Data de cadastro','Nº cotação','Nº pedido','Link do site','Qtd','Compra unit.','Venda unit.','ICMS %','ICMS R$','Frete','Nº nota','Emissão','Valor nota','Pago em','Custo','Despesas','Receita','Lucro','% lucro','% sobre custo','Situação'];
+  const hd=['Código','Descrição','Descrição da nota','Data de cadastro','Nº cotação','Nº pedido','Link do site','Qtd','Compra unit.','Venda unit.','ICMS %','ICMS R$','Frete','Nº nota','Emissão','Valor nota','Pago em','Custo','Despesas','Receita','Lucro','% lucro','% sobre custo','Situação'];
   const n=v=>String(Math.round((+v||0)*100)/100).replace('.',',');
   const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
-  const rows=list.map(x=>{const c=calc(x);return[x.codigo,x.descricao,fd(cadastroOf(x)),x.cotacao,x.pedido,x.link,n(x.qtd),n(x.compra),n(x.venda),n(icmsPctOf(x)),n(c.icms),n(x.frete),x.nota,fd(x.emissao),n(x.valorNota),fd(x.pagoEm),n(c.custo),n(c.desp),n(c.rec),n(c.lucro),n(c.pct*100),n(c.mk*100),STL[status(x)]].map(q).join(';')});
+  const rows=list.map(x=>{const c=calc(x);return[x.codigo,x.descricao,x.descNota,fd(cadastroOf(x)),x.cotacao,x.pedido,x.link,n(x.qtd),n(x.compra),n(x.venda),n(icmsPctOf(x)),n(c.icms),n(x.frete),x.nota,fd(x.emissao),n(x.valorNota),fd(x.pagoEm),n(c.custo),n(c.desp),n(c.rec),n(c.lucro),n(c.pct*100),n(c.mk*100),STL[status(x)]].map(q).join(';')});
   const blob=new Blob(['﻿'+[hd.map(q).join(';'),...rows].join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=h('a',{href:URL.createObjectURL(blob),download:'controle-green-blue.csv'});document.body.append(a);a.click();a.remove();
 }
