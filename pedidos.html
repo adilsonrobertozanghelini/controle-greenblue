@@ -149,6 +149,15 @@ function fillDatalist(){
 }
 const plabel=p=>p.codigo+(p.descricao?' — '+p.descricao:'');
 const notasOf=p=>[...(D.byPed.get(p.id)||[])];
+// Nº do pedido = sequencial automático (seq). "Pedido do cliente" é o número que consta na nota fiscal.
+const pn=p=>p.seq?String(p.seq):'s/nº';
+const pcli=p=>p.pedidoCliente!==undefined?p.pedidoCliente:(p.numero||'');
+const nextSeq=()=>Math.max(0,...D.pedidos.map(p=>+p.seq||0))+1;
+let seqTried=false;
+async function backfillSeq(){
+  if(seqTried||!isAdmin||!fs)return;const miss=D.pedidos.filter(p=>!p.seq);if(!miss.length)return;seqTried=true;
+  try{let n=nextSeq();const bt=writeBatch(fs);miss.sort((x,y)=>(+x.createdAt||0)-(+y.createdAt||0)).forEach(p=>bt.update(doc(fs,COL,p.id),{seq:n++}));await bt.commit()}catch(e){seqTried=false;console.error(e)}
+}
 
 // ---------- cálculos ----------
 const itCalc=it=>{const q=+it.qtd||0,custo=q*(+it.compra||0),rec=q*(+it.venda||0),icms=rec*(+it.icmsPct||0)/100,fr=+it.frete||0,desp=custo+icms+fr;return{custo,rec,icms,fr,desp,lucro:rec-desp}};
@@ -187,7 +196,7 @@ async function boot(){
       else{const sn=await getDoc(doc(fs,'gb_acessos',meEmail));if(!sn.exists()){err='noaccess';loading=false;render();return}papel=sn.data().papel==='editar'?'editar':'ver'}
     }catch(e){err='noaccess';loading=false;render();return}
     unsub=onSnapshot(collection(fs,COL),snap=>{
-      docs=snap.docs.map(d=>({...d.data(),id:d.id}));derive();loading=false;err='';render();
+      docs=snap.docs.map(d=>({...d.data(),id:d.id}));derive();loading=false;err='';render();backfillSeq();
     },e=>{err=e.code||'x';loading=false;render()});
   });
 }
@@ -208,7 +217,7 @@ function renderLogin(){
 
 // ---------- telas ----------
 const mlabel=m=>{const[y,mo]=m.split('-');return['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][+mo-1]+'/'+y};
-function pedText(p){return [p.numero,p.obs,...(p.itens||[]).flatMap(i=>[i.codigo,i.descricao,i.descNota,i.cotacao]),...notasOf(p).map(n=>n.numero)].join(' ').toLowerCase()}
+function pedText(p){return [p.seq,pcli(p),p.obs,...(p.itens||[]).flatMap(i=>[i.codigo,i.descricao,i.descNota,i.cotacao]),...notasOf(p).map(n=>n.numero)].join(' ').toLowerCase()}
 function filtered(){
   const t=q.trim().toLowerCase();
   return D.pedidos.filter(p=>(fMes==='todos'||cadOf(p).slice(0,7)===fMes)&&(fStatus==='todos'||pedStatus(p)===fStatus)&&(!t||pedText(p).includes(t)))
@@ -278,7 +287,7 @@ function pedRow(p){
   const c=pedCalc(p),st=pedStatus(p),its=p.itens||[],ns=notasOf(p);
   const resumo=its.map(i=>(i.codigo||'?')+' ×'+nf(i.qtd)).join(' · ');
   return h('div',{class:'card'},h('div',{class:'row',tabindex:'0',role:'button',onclick:()=>openPedido(p),onkeydown:e=>{if(e.key==='Enter')openPedido(p)}},
-    h('div',{class:'l'},h('span',{class:'cod',text:'Pedido '+(p.numero||'(sem nº)')+' · '+its.length+(its.length===1?' item':' itens')}),
+    h('div',{class:'l'},h('span',{class:'cod',text:'Pedido '+pn(p)+(pcli(p)?' · cliente '+pcli(p):'')+' · '+its.length+(its.length===1?' item':' itens')}),
       h('span',{class:'desc',text:resumo}),
       h('span',{class:'meta',text:[cadOf(p)?'Cadastro '+fd(cadOf(p)):'','venda '+money(c.rec),'frete '+money(c.fr)].filter(Boolean).join(' · ')}),
       h('span',{class:'meta',text:ns.length?ns.map(n=>'Nota '+(n.numero||'?')+(n.pagoEm?' (paga)':' (a receber)')).join(' · '):'Nenhuma nota emitida'})),
@@ -296,14 +305,14 @@ function pedRow(p){
 
 function renderNotas(app){
   const t=qN.trim().toLowerCase();
-  const text=n=>[n.numero,n.obs,...(n.itens||[]).flatMap(x=>{const p=D.pedMap.get(x.pedidoId);const it=p&&(p.itens||[]).find(i=>i.id===x.itemId);return[p&&p.numero,it&&it.codigo,it&&it.descricao]})].join(' ').toLowerCase();
+  const text=n=>[n.numero,n.obs,...(n.itens||[]).flatMap(x=>{const p=D.pedMap.get(x.pedidoId);const it=p&&(p.itens||[]).find(i=>i.id===x.itemId);return[p&&p.seq,p&&pcli(p),it&&it.codigo,it&&it.descricao]})].join(' ').toLowerCase();
   const list=D.notas.filter(n=>!t||text(n).includes(t)).sort((a,b)=>String(b.emissao||'').localeCompare(String(a.emissao||''))||(b.createdAt||0)-(a.createdAt||0));
   const ar=list.filter(n=>!n.pagoEm).reduce((s,n)=>s+(+n.valor||0),0),rc=list.filter(n=>n.pagoEm).reduce((s,n)=>s+(+n.valor||0),0);
   app.append(h('div',{class:'cards'},kpi('A receber',money(ar),'notas não pagas'),kpi('Recebido',money(rc),'notas pagas')));
   app.append(searchBox(qN,'Buscar por nº da nota, pedido, código ou descrição',v=>qN=v));
   if(!list.length){app.append(h('div',{class:'empty',text:D.notas.length?'Nada encontrado.':'Nenhuma nota ainda. Toque em "Nova nota".'}));return}
   app.append(h('div',{class:'list'},list.map(n=>{
-    const its=(n.itens||[]).map(x=>{const p=D.pedMap.get(x.pedidoId);const it=p&&(p.itens||[]).find(i=>i.id===x.itemId);return(it?it.codigo:'?')+' ×'+nf(x.qtd)+(p?' (pedido '+(p.numero||'s/nº')+')':'')});
+    const its=(n.itens||[]).map(x=>{const p=D.pedMap.get(x.pedidoId);const it=p&&(p.itens||[]).find(i=>i.id===x.itemId);return(it?it.codigo:'?')+' ×'+nf(x.qtd)+(p?' (pedido '+pn(p)+(pcli(p)?' / cliente '+pcli(p):'')+')':'')});
     return h('div',{class:'card'},h('div',{class:'row',tabindex:'0',role:'button',onclick:()=>openNota(n),onkeydown:e=>{if(e.key==='Enter')openNota(n)}},
       h('div',{class:'l'},h('span',{class:'cod',text:'Nota '+(n.numero||'(sem nº)')}),h('span',{class:'desc',text:its.join(' · ')}),
         h('span',{class:'meta',text:[n.emissao?'emitida '+fd(n.emissao):'',n.pagoEm?'paga em '+fd(n.pagoEm):''].filter(Boolean).join(' · ')})),
@@ -374,9 +383,9 @@ const itemFrom=it=>({id:it.id,produtoId:it.produtoId||'',codigo:it.codigo||'',de
 function openPedido(p,init){
   const sheet=$('#sheet');sheet.textContent='';
   const ro=!canW();
-  const d=init||{numero:p?.numero||'',cadastro:p?(cadOf(p)||hoje()):hoje(),sit:sitOf(p),obs:p?.obs||'',itens:p?(p.itens||[]).map(itemFrom):[newItem()]};
+  const d=init||{numero:p?pcli(p):'',cadastro:p?(cadOf(p)||hoje()):hoje(),sit:sitOf(p),obs:p?.obs||'',itens:p?(p.itens||[]).map(itemFrom):[newItem()]};
   const f={
-    numero:h('input',{value:d.numero,placeholder:'Nº do pedido',autocomplete:'off'}),
+    numero:h('input',{value:d.numero,placeholder:'Pedido do cliente',autocomplete:'off'}),
     cadastro:h('input',{type:'date',value:d.cadastro}),
     sit:h('select',{class:'f'},[['','Aberto'],['en','Enviado'],['ap','Aprovado'],['co','Comprado'],['na','Não aprovado']].map(([v,t])=>h('option',{value:v,text:t,selected:d.sit===v}))),
     obs:h('textarea',{rows:'2',placeholder:'Observação (opcional)'})
@@ -483,7 +492,7 @@ function openPedido(p,init){
     }
     const itensDoc=d.itens.map(it=>({id:it.id,produtoId:it.produtoId,codigo:it.codigo,descricao:it.descricao,descNota:it.descNota,qtd:parseBR(it.qtd),compra:parseBR(it.compra),venda:parseBR(it.venda),icmsPct:parseBR(it.icms),frete:parseBR(it.frete),cotacao:it.cotacao.trim(),link:safeUrl(it.link)}));
     const s=f.sit.value;
-    const data={tipo:'pedido',numero:f.numero.value.trim(),cadastro:f.cadastro.value,obs:f.obs.value.trim(),...FL(['en','ap','co'].includes(s),s==='ap'||s==='co',s==='co',s==='na'),itens:itensDoc};
+    const data={tipo:'pedido',seq:p?.seq||nextSeq(),pedidoCliente:f.numero.value.trim(),cadastro:f.cadastro.value,obs:f.obs.value.trim(),...FL(['en','ap','co'].includes(s),s==='ap'||s==='co',s==='co',s==='na'),itens:itensDoc};
     try{const now=Date.now();
       if(p)await updateDoc(doc(fs,COL,p.id),{...data,updatedAt:now,updatedBy:meEmail});
       else await setDoc(doc(collection(fs,COL)),{...data,createdAt:now,createdBy:meEmail,updatedAt:now});
@@ -499,8 +508,9 @@ function openPedido(p,init){
   const useNota=h('button',{class:'btn small',type:'button',text:'Emitir nota deste pedido',onclick:()=>openNota(null,{pedidoId:p.id,host:$('#sheet2'),onDone:()=>setTimeout(renderNotasBox,700)})});
 
   renderItens();renderNotasBox();
-  sheet.append(h('div',{class:'overlay'},h('div',{class:'sheet wide',role:'dialog','aria-modal':'true'},h('h2',{text:p?'Pedido':'Novo pedido'}),
-    h('div',{class:'g3'},L('Nº do pedido',f.numero),L('Data de cadastro',f.cadastro),L('Situação',f.sit)),
+  sheet.append(h('div',{class:'overlay'},h('div',{class:'sheet wide',role:'dialog','aria-modal':'true'},h('h2',{text:p?'Pedido '+pn(p):'Novo pedido'}),
+    h('div',{class:'meta',text:p?.seq?'Nº do pedido (automático): '+p.seq:'Nº do pedido (automático): será o '+nextSeq()}),
+    h('div',{class:'g3'},L('Pedido do cliente (consta na nota)',f.numero),L('Data de cadastro',f.cadastro),L('Situação',f.sit)),
     h('div',{class:'sec',text:'Itens'}),
     h('div',{class:'g3'},L('Lucro desejado (%) — sugestão de venda',margem),h('div'),h('div')),
     itens,addItem,totals,
@@ -538,12 +548,16 @@ function openNota(n,opts={}){
       const chk=h('input',{type:'checkbox',checked:pre,disabled:ro});
       const qi=h('input',{value:numIn(mine||rest),inputmode:'decimal',disabled:ro,style:'width:90px;min-height:34px'});
       rows.push({p,it,k,rest,chk,qi,
-        el:h('div',{class:'acts irow'},chk,h('div',{style:'flex:1;min-width:0'},h('div',{text:(it.codigo||'?')+' — '+(it.descricao||'')}),h('div',{class:'meta',text:'Pedido '+(p.numero||'s/nº')+' · restante '+nf(rest)+' de '+nf(it.qtd)+' · venda '+money(it.venda)})),qi),
-        text:[p.numero,it.codigo,it.descricao].join(' ').toLowerCase()});
+        el:h('div',{class:'acts irow'},chk,h('div',{style:'flex:1;min-width:0'},h('div',{text:(it.codigo||'?')+' — '+(it.descricao||'')}),h('div',{class:'meta',text:'Pedido '+pn(p)+(pcli(p)?' · cliente '+pcli(p):'')+' · restante '+nf(rest)+' de '+nf(it.qtd)+' · venda '+money(it.venda)})),qi),
+        text:[p.seq,pcli(p),it.codigo,it.descricao].join(' ').toLowerCase()});
     }
   }
   const busca=h('input',{class:'search',type:'search',placeholder:'Filtrar itens por pedido, código ou descrição'});
   busca.addEventListener('input',()=>{const t=busca.value.trim().toLowerCase();rows.forEach(r=>{r.el.style.display=(!t||r.text.includes(t)||r.chk.checked)?'':'none'})});
+  const pcInfo=h('div',{class:'meta'});
+  const updPc=()=>{const v=[...new Set(rows.filter(r=>r.chk.checked).map(r=>pcli(r.p)).filter(Boolean))];
+    pcInfo.textContent=v.length?'Pedido(s) do cliente a constar na nota: '+v.join(', '):'Marque os itens para ver o(s) pedido(s) do cliente que devem constar na nota.';pcInfo.dataset.v=v.join(', ')};
+  rows.forEach(r=>r.chk.addEventListener('change',updPc));updPc();
   const snapSel=()=>rows.filter(r=>r.chk.checked).map(r=>r.k+':'+r.qi.value);
   const snap=()=>JSON.stringify([Object.values(f).map(i=>i.value),snapSel()]);const base=snap();
   const close=()=>{host.textContent=''};
@@ -575,6 +589,7 @@ function openNota(n,opts={}){
     L('Data em que foi paga',f.pagoEm),
     h('div',{class:'sec',text:'Itens que entram nesta nota (pode juntar vários pedidos e faturar só parte da quantidade)'}),
     busca,rows.length?h('div',{class:'list'},rows.map(r=>r.el)):h('div',{class:'empty',text:'Não há itens de pedidos disponíveis para faturar.'}),
+    h('div',{class:'calc'},pcInfo,h('div',{class:'acts'},h('button',{class:'btn small',type:'button',text:'Copiar pedido(s) do cliente',onclick:async()=>{try{await navigator.clipboard.writeText(pcInfo.dataset.v||'');toast('Copiado')}catch(e){toast('Não foi possível copiar')}}}))),
     L('Observação',f.obs),er,
     h('div',{class:'foot'},h('button',{class:'btn',type:'button',text:'Fechar',onclick:tryClose}),
       ro?null:h('div',{class:'acts'},n?h('button',{class:'btn danger',type:'button',text:'Excluir',onclick:del}):null,
@@ -601,15 +616,15 @@ async function migrar(){
     for(let i=0;i<novos.length;i+=400){const b=writeBatch(fs);novos.slice(i,i+400).forEach(([r,dt])=>b.set(r,dt));await b.commit()}
     // 2) um pedido (+ nota) por lançamento
     const jaTem=new Set(D.pedidos.map(p=>p.legacyId).filter(Boolean));
-    let feitos=0;
-    for(const l of leg){
+    let feitos=0;let seqN=nextSeq();
+    for(const l of [...leg].sort((a,b)=>(+a.createdAt||0)-(+b.createdAt||0))){
       const b=writeBatch(fs);
       if(!jaTem.has(l.id)){
         const pref=doc(collection(fs,COL));
         const qtd=+l.qtd||0,rec=qtd*(+l.venda||0);
         const icmsPct=(l.icmsPct!=null&&l.icmsPct!=='')?+l.icmsPct:(rec?Math.round((+l.icms||0)/rec*10000)/100:4);
         const cod=String(l.codigo||'').trim();
-        b.set(pref,{tipo:'pedido',legacyId:l.id,numero:l.pedido||'',cadastro:l.cadastro||(+l.createdAt?new Date(+l.createdAt).toLocaleDateString('sv-SE'):''),obs:l.obs||'',
+        b.set(pref,{tipo:'pedido',legacyId:l.id,seq:seqN++,pedidoCliente:l.pedido||'',cadastro:l.cadastro||(+l.createdAt?new Date(+l.createdAt).toLocaleDateString('sv-SE'):''),obs:l.obs||'',
           ...FL(l.enviado||l.aprovado||l.comprado,l.aprovado||l.comprado,l.comprado,l.naoAprovado),
           itens:[{id:'i1',produtoId:porCodigo.get(cod.toLowerCase())||'',codigo:cod,descricao:l.descricao||'',descNota:l.descNota||'',qtd,compra:+l.compra||0,venda:+l.venda||0,icmsPct,frete:+l.frete||0,cotacao:l.cotacao||'',link:l.link||''}],
           createdAt:+l.createdAt||now,createdBy:l.createdBy||meEmail,updatedAt:now});
@@ -624,12 +639,12 @@ async function migrar(){
 
 // ---------- exportar ----------
 function exportCsv(list){
-  const hd=['Pedido','Cadastro','Situação','Código','Descrição','Descrição da nota','Qtd','Compra unit.','Venda unit.','ICMS %','ICMS R$','Frete','Nº cotação','Link do site','Custo','Despesas','Receita','Lucro','% lucro','Notas'];
+  const hd=['Pedido','Pedido do cliente','Cadastro','Situação','Código','Descrição','Descrição da nota','Qtd','Compra unit.','Venda unit.','ICMS %','ICMS R$','Frete','Nº cotação','Link do site','Custo','Despesas','Receita','Lucro','% lucro','Notas'];
   const n=v=>String(Math.round((+v||0)*100)/100).replace('.',',');
   const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const rows=[];
   for(const p of list){const st=STL[pedStatus(p)],ns=notasOf(p).map(x=>x.numero).join(' + ');
-    for(const it of p.itens||[]){const c=itCalc(it);rows.push([p.numero,fd(cadOf(p)),st,it.codigo,it.descricao,it.descNota,n(it.qtd),n(it.compra),n(it.venda),n(it.icmsPct),n(c.icms),n(it.frete),it.cotacao,it.link,n(c.custo),n(c.desp),n(c.rec),n(c.lucro),n(c.rec?c.lucro/c.rec*100:0),ns].map(q).join(';'))}}
+    for(const it of p.itens||[]){const c=itCalc(it);rows.push([p.seq,pcli(p),fd(cadOf(p)),st,it.codigo,it.descricao,it.descNota,n(it.qtd),n(it.compra),n(it.venda),n(it.icmsPct),n(c.icms),n(it.frete),it.cotacao,it.link,n(c.custo),n(c.desp),n(c.rec),n(c.lucro),n(c.rec?c.lucro/c.rec*100:0),ns].map(q).join(';'))}}
   const blob=new Blob(['﻿'+[hd.map(q).join(';'),...rows].join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=h('a',{href:URL.createObjectURL(blob),download:'controle-green-blue.csv'});document.body.append(a);a.click();a.remove();
 }
