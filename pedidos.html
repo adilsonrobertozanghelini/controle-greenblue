@@ -116,6 +116,7 @@ const numIn=n=>n?String(n).replace('.',','):'';
 const fd=d=>d?String(d).split('-').reverse().join('/'):'';
 const nf=v=>String(Math.round((+v||0)*1000)/1000).replace('.',',');
 const hoje=()=>new Date().toLocaleDateString('sv-SE');
+const ncmFmt=v=>{const d=String(v||'').replace(/\D/g,'').slice(0,8);return d.length>6?d.slice(0,4)+'.'+d.slice(4,6)+'.'+d.slice(6):d.length>4?d.slice(0,4)+'.'+d.slice(4):d};
 const rid=()=>'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,3200)}
 const emsg=e=>e&&e.code==='permission-denied'?'Sem permissão para essa ação.':'Não foi possível salvar. Verifique a internet e tente de novo.';
@@ -321,11 +322,11 @@ function renderNotas(app){
 
 function renderProdutos(app){
   const t=qP.trim().toLowerCase();
-  const list=D.produtos.filter(p=>!t||[p.codigo,p.descricao,p.descNota].join(' ').toLowerCase().includes(t)).sort((a,b)=>String(b.codigo).localeCompare(String(a.codigo)));
+  const list=D.produtos.filter(p=>!t||[p.codigo,p.descricao,p.descNota,p.ncm].join(' ').toLowerCase().includes(t)).sort((a,b)=>String(b.codigo).localeCompare(String(a.codigo)));
   app.append(searchBox(qP,'Buscar produto por código ou descrição',v=>qP=v));
   if(!list.length){app.append(h('div',{class:'empty',text:D.produtos.length?'Nada encontrado.':'Nenhum produto ainda. Toque em "Novo produto".'}));return}
   app.append(h('div',{class:'list'},list.map(p=>h('div',{class:'card'},h('div',{class:'row',tabindex:'0',role:'button',onclick:()=>openProduto(p),onkeydown:e=>{if(e.key==='Enter')openProduto(p)}},
-    h('div',{class:'l'},h('span',{class:'cod',text:p.codigo}),h('span',{class:'desc',text:p.descricao||''}),p.descNota?h('span',{class:'meta',text:'Nota: '+p.descNota}):null),
+    h('div',{class:'l'},h('span',{class:'cod',text:p.codigo}),h('span',{class:'desc',text:p.descricao||''}),(p.ncm||p.descNota)?h('span',{class:'meta',text:[p.ncm?'NCM '+p.ncm:'',p.descNota?'Nota: '+p.descNota:''].filter(Boolean).join(' · ')}):null),
     h('div',{class:'r'},p.compra?h('span',{class:'meta',text:'compra '+money(p.compra)}):null,p.venda?h('span',{class:'meta',text:'venda '+money(p.venda)}):null))))));
 }
 
@@ -336,11 +337,13 @@ function openProduto(p,opts={}){
   const f={
     codigo:h('input',{value:p?p.codigo:nextProdCode(),autocomplete:'off'}),
     descricao:h('input',{value:p?p.descricao||'':(opts.texto||''),placeholder:'Descrição do produto',autocomplete:'off'}),
+    ncm:h('input',{value:ncmFmt(p?.ncm),placeholder:'0000.00.00',inputmode:'numeric',maxlength:'10',autocomplete:'off'}),
     descNota:h('textarea',{rows:'2',placeholder:'Descrição que vai na nota fiscal'}),
     compra:h('input',{value:p?numIn(p.compra):'',inputmode:'decimal',placeholder:'0,00'}),
     venda:h('input',{value:p?numIn(p.venda):'',inputmode:'decimal',placeholder:'0,00'})
   };
   f.descNota.value=p?.descNota||'';
+  f.ncm.addEventListener('input',()=>{f.ncm.value=ncmFmt(f.ncm.value)});
   if(ro)Object.values(f).forEach(i=>i.disabled=true);
   const snap=()=>JSON.stringify(Object.values(f).map(i=>i.value));const base=snap();
   const close=()=>{host.textContent=''};
@@ -351,8 +354,9 @@ function openProduto(p,opts={}){
     const codigo=f.codigo.value.trim(),descricao=f.descricao.value.trim();
     if(!codigo){er.textContent='Informe o código.';return}
     if(!descricao){er.textContent='Informe a descrição do produto.';return}
+    const ncmD=f.ncm.value.replace(/\D/g,'');if(ncmD&&ncmD.length!==8){er.textContent='O NCM deve ter 8 dígitos (ex.: 8536.50.90).';return}
     if(D.produtos.some(x=>x.id!==p?.id&&String(x.codigo).toLowerCase()===codigo.toLowerCase())){er.textContent='Já existe um produto com esse código.';return}
-    const data={tipo:'produto',codigo,descricao,descNota:f.descNota.value.trim(),compra:parseBR(f.compra.value),venda:parseBR(f.venda.value)};
+    const data={tipo:'produto',codigo,descricao,ncm:ncmFmt(ncmD),descNota:f.descNota.value.trim(),compra:parseBR(f.compra.value),venda:parseBR(f.venda.value)};
     try{const now=Date.now();let id=p?.id;
       if(p)await updateDoc(doc(fs,COL,p.id),{...data,updatedAt:now,updatedBy:meEmail});
       else{const ref=doc(collection(fs,COL));id=ref.id;await setDoc(ref,{...data,createdAt:now,createdBy:meEmail,updatedAt:now})}
@@ -366,7 +370,7 @@ function openProduto(p,opts={}){
     try{await deleteDoc(doc(fs,COL,p.id));toast('Produto excluído');close()}catch(e){er.textContent=emsg(e)}
   };
   host.append(h('div',{class:'overlay o2'},h('div',{class:'sheet',role:'dialog','aria-modal':'true'},h('h2',{text:p?'Produto':'Novo produto'}),
-    h('div',{class:'g2'},L('Código',f.codigo),h('div')),L('Descrição do produto',f.descricao),L('Descrição da nota fiscal',f.descNota),
+    h('div',{class:'g2'},L('Código',f.codigo),L('NCM',f.ncm)),L('Descrição do produto',f.descricao),L('Descrição da nota fiscal',f.descNota),
     h('div',{class:'g2'},L('Último valor de compra (unit.)',f.compra),L('Último valor de venda (unit.)',f.venda)),
     h('div',{class:'meta',text:'Os valores acima só servem de sugestão ao montar pedidos. Alterar o produto não muda pedidos já salvos.'}),er,
     h('div',{class:'foot'},h('button',{class:'btn',type:'button',text:'Fechar',onclick:tryClose}),
@@ -376,9 +380,10 @@ function openProduto(p,opts={}){
 }
 
 // ---------- pedido ----------
+const notaTxt=it=>[it.ncm?'NCM '+it.ncm:'',it.descNota?'Na nota: '+it.descNota:''].filter(Boolean).join(' · ');
 const sitOf=p=>p?(p.naoAprovado?'na':p.comprado?'co':p.aprovado?'ap':p.enviado?'en':''):'';
-const newItem=()=>({id:rid(),produtoId:'',codigo:'',descricao:'',descNota:'',qtd:'1',compra:'',venda:'',icms:'4',frete:'',cotacao:'',link:'',auto:true});
-const itemFrom=it=>({id:it.id,produtoId:it.produtoId||'',codigo:it.codigo||'',descricao:it.descricao||'',descNota:it.descNota||'',qtd:numIn(it.qtd)||'0',compra:numIn(it.compra),venda:numIn(it.venda),icms:numIn(it.icmsPct)||'0',frete:numIn(it.frete),cotacao:it.cotacao||'',link:it.link||'',auto:!(+it.venda)});
+const newItem=()=>({id:rid(),produtoId:'',codigo:'',descricao:'',descNota:'',ncm:'',qtd:'1',compra:'',venda:'',icms:'4',frete:'',cotacao:'',link:'',auto:true});
+const itemFrom=it=>({id:it.id,produtoId:it.produtoId||'',codigo:it.codigo||'',descricao:it.descricao||'',descNota:it.descNota||'',ncm:it.ncm||'',qtd:numIn(it.qtd)||'0',compra:numIn(it.compra),venda:numIn(it.venda),icms:numIn(it.icmsPct)||'0',frete:numIn(it.frete),cotacao:it.cotacao||'',link:it.link||'',auto:!(+it.venda)});
 
 function openPedido(p,init){
   const sheet=$('#sheet');sheet.textContent='';
@@ -420,9 +425,9 @@ function openPedido(p,init){
   };
   margem.addEventListener('input',()=>{for(const it of d.itens){it.auto=true;const v=sugere(it);it.venda=v?numIn(v):'';const u=uis.get(it.id);if(u)u.venda.value=it.venda;updItem(it)}updTotals()});
   const applyProduto=(it,pr)=>{
-    it.produtoId=pr.id;it.codigo=pr.codigo;it.descricao=pr.descricao||'';it.descNota=pr.descNota||'';
+    it.produtoId=pr.id;it.codigo=pr.codigo;it.descricao=pr.descricao||'';it.descNota=pr.descNota||'';it.ncm=pr.ncm||'';
     if(!parseBR(it.compra)&&pr.compra)it.compra=numIn(pr.compra);
-    const u=uis.get(it.id);u.prod.value=plabel(pr);u.compra.value=it.compra;u.nota.textContent=it.descNota?'Na nota: '+it.descNota:'';u.prod.classList.remove('bad');
+    const u=uis.get(it.id);u.prod.value=plabel(pr);u.compra.value=it.compra;u.nota.textContent=notaTxt(it);u.prod.classList.remove('bad');
     if(it.auto){const v=sugere(it);it.venda=v?numIn(v):'';u.venda.value=it.venda}
     updItem(it);updTotals();
   };
@@ -438,11 +443,11 @@ function openPedido(p,init){
     u.prod=h('input',{list:'dl-produtos',value:it.codigo?plabel({codigo:it.codigo,descricao:it.descricao}):'',placeholder:'Digite o código ou a descrição do produto',autocomplete:'off',disabled:ro});
     u.prod.addEventListener('change',()=>{
       const t=u.prod.value.trim().toLowerCase();
-      if(!t){it.produtoId='';it.codigo='';it.descricao='';it.descNota='';u.nota.textContent='';return}
+      if(!t){it.produtoId='';it.codigo='';it.descricao='';it.descNota='';it.ncm='';u.nota.textContent='';return}
       const pr=D.produtos.find(x=>plabel(x).toLowerCase()===t)||D.produtos.find(x=>String(x.codigo).toLowerCase()===t);
       if(pr)applyProduto(it,pr);else{u.prod.classList.add('bad');it.produtoId=''}
     });
-    u.nota=h('div',{class:'meta',text:it.descNota?'Na nota: '+it.descNota:''});
+    u.nota=h('div',{class:'meta',text:notaTxt(it)});
     u.qtd=inp('qtd',{inputmode:'decimal'});
     const step=dl=>{const v=Math.max(0,Math.round((parseBR(it.qtd)+dl)*1000)/1000);it.qtd=numIn(v)||'0';u.qtd.value=it.qtd;onChange(it,'qtd')};
     u.qtd.addEventListener('wheel',e=>{if(document.activeElement===u.qtd){e.preventDefault();step(e.deltaY<0?1:-1)}},{passive:false});
@@ -490,7 +495,7 @@ function openPedido(p,init){
         if(!cur){er.textContent='O item '+(old.codigo||'')+' já está em nota fiscal. Tire-o da nota antes de removê-lo.';return}
         if(parseBR(cur.qtd)<fq-1e-9){er.textContent='O item '+(old.codigo||'')+' tem '+nf(fq)+' unidade(s) em nota. A quantidade não pode ficar menor.';return}}
     }
-    const itensDoc=d.itens.map(it=>({id:it.id,produtoId:it.produtoId,codigo:it.codigo,descricao:it.descricao,descNota:it.descNota,qtd:parseBR(it.qtd),compra:parseBR(it.compra),venda:parseBR(it.venda),icmsPct:parseBR(it.icms),frete:parseBR(it.frete),cotacao:it.cotacao.trim(),link:safeUrl(it.link)}));
+    const itensDoc=d.itens.map(it=>({id:it.id,produtoId:it.produtoId,codigo:it.codigo,descricao:it.descricao,descNota:it.descNota,ncm:it.ncm||'',qtd:parseBR(it.qtd),compra:parseBR(it.compra),venda:parseBR(it.venda),icmsPct:parseBR(it.icms),frete:parseBR(it.frete),cotacao:it.cotacao.trim(),link:safeUrl(it.link)}));
     const s=f.sit.value;
     const data={tipo:'pedido',seq:p?.seq||nextSeq(),pedidoCliente:f.numero.value.trim(),cadastro:f.cadastro.value,obs:f.obs.value.trim(),...FL(['en','ap','co'].includes(s),s==='ap'||s==='co',s==='co',s==='na'),itens:itensDoc};
     try{const now=Date.now();
@@ -639,12 +644,12 @@ async function migrar(){
 
 // ---------- exportar ----------
 function exportCsv(list){
-  const hd=['Pedido','Pedido do cliente','Cadastro','Situação','Código','Descrição','Descrição da nota','Qtd','Compra unit.','Venda unit.','ICMS %','ICMS R$','Frete','Nº cotação','Link do site','Custo','Despesas','Receita','Lucro','% lucro','Notas'];
+  const hd=['Pedido','Pedido do cliente','Cadastro','Situação','Código','Descrição','NCM','Descrição da nota','Qtd','Compra unit.','Venda unit.','ICMS %','ICMS R$','Frete','Nº cotação','Link do site','Custo','Despesas','Receita','Lucro','% lucro','Notas'];
   const n=v=>String(Math.round((+v||0)*100)/100).replace('.',',');
   const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const rows=[];
   for(const p of list){const st=STL[pedStatus(p)],ns=notasOf(p).map(x=>x.numero).join(' + ');
-    for(const it of p.itens||[]){const c=itCalc(it);rows.push([p.seq,pcli(p),fd(cadOf(p)),st,it.codigo,it.descricao,it.descNota,n(it.qtd),n(it.compra),n(it.venda),n(it.icmsPct),n(c.icms),n(it.frete),it.cotacao,it.link,n(c.custo),n(c.desp),n(c.rec),n(c.lucro),n(c.rec?c.lucro/c.rec*100:0),ns].map(q).join(';'))}}
+    for(const it of p.itens||[]){const c=itCalc(it);rows.push([p.seq,pcli(p),fd(cadOf(p)),st,it.codigo,it.descricao,it.ncm,it.descNota,n(it.qtd),n(it.compra),n(it.venda),n(it.icmsPct),n(c.icms),n(it.frete),it.cotacao,it.link,n(c.custo),n(c.desp),n(c.rec),n(c.lucro),n(c.rec?c.lucro/c.rec*100:0),ns].map(q).join(';'))}}
   const blob=new Blob(['﻿'+[hd.map(q).join(';'),...rows].join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=h('a',{href:URL.createObjectURL(blob),download:'controle-green-blue.csv'});document.body.append(a);a.click();a.remove();
 }
