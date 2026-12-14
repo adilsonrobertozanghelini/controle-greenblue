@@ -286,10 +286,9 @@ function quick(p,label,patch,msg){
 }
 function pedRow(p){
   const c=pedCalc(p),st=pedStatus(p),its=p.itens||[],ns=notasOf(p);
-  const resumo=its.map(i=>(i.codigo||'?')+' ×'+nf(i.qtd)).join(' · ');
   return h('div',{class:'card'},h('div',{class:'row',tabindex:'0',role:'button',onclick:()=>openPedido(p),onkeydown:e=>{if(e.key==='Enter')openPedido(p)}},
     h('div',{class:'l'},h('span',{class:'cod',text:'Pedido '+pn(p)+(pcli(p)?' · cliente '+pcli(p):'')+' · '+its.length+(its.length===1?' item':' itens')}),
-      h('span',{class:'desc',text:resumo}),
+      its.map(i=>h('span',{class:'desc',text:(i.codigo||'?')+(i.descricao?' — '+i.descricao:'')+' ×'+nf(i.qtd)})),
       h('span',{class:'meta',text:[cadOf(p)?'Cadastro '+fd(cadOf(p)):'','venda '+money(c.rec),'frete '+money(c.fr)].filter(Boolean).join(' · ')}),
       h('span',{class:'meta',text:ns.length?ns.map(n=>'Nota '+(n.numero||'?')+(n.pagoEm?' (paga)':' (a receber)')).join(' · '):'Nenhuma nota emitida'})),
     h('div',{class:'r'},h('span',{class:'val '+(c.lucro<0?'neg':'pos'),text:money(c.lucro)}),h('span',{class:'meta',text:pctf(c.pct)+' de lucro'}),
@@ -313,9 +312,9 @@ function renderNotas(app){
   app.append(searchBox(qN,'Buscar por nº da nota, pedido, código ou descrição',v=>qN=v));
   if(!list.length){app.append(h('div',{class:'empty',text:D.notas.length?'Nada encontrado.':'Nenhuma nota ainda. Toque em "Nova nota".'}));return}
   app.append(h('div',{class:'list'},list.map(n=>{
-    const its=(n.itens||[]).map(x=>{const p=D.pedMap.get(x.pedidoId);const it=p&&(p.itens||[]).find(i=>i.id===x.itemId);return(it?it.codigo:'?')+' ×'+nf(x.qtd)+(p?' (pedido '+pn(p)+(pcli(p)?' / cliente '+pcli(p):'')+')':'')});
+    const its=(n.itens||[]).map(x=>{const p=D.pedMap.get(x.pedidoId);const it=p&&(p.itens||[]).find(i=>i.id===x.itemId);return(it?it.codigo+(it.descricao?' — '+it.descricao:''):'?')+' ×'+nf(x.qtd)+(p?' (pedido '+pn(p)+(pcli(p)?' / cliente '+pcli(p):'')+')':'')});
     return h('div',{class:'card'},h('div',{class:'row',tabindex:'0',role:'button',onclick:()=>openNota(n),onkeydown:e=>{if(e.key==='Enter')openNota(n)}},
-      h('div',{class:'l'},h('span',{class:'cod',text:'Nota '+(n.numero||'(sem nº)')}),h('span',{class:'desc',text:its.join(' · ')}),
+      h('div',{class:'l'},h('span',{class:'cod',text:'Nota '+(n.numero||'(sem nº)')}),its.map(t=>h('span',{class:'desc',text:t})),
         h('span',{class:'meta',text:[n.emissao?'emitida '+fd(n.emissao):'',n.pagoEm?'paga em '+fd(n.pagoEm):''].filter(Boolean).join(' · ')})),
       h('div',{class:'r'},h('span',{class:'val',text:money(n.valor)}),h('span',{class:'tag '+(n.pagoEm?'t-pago':'t-ag'),text:n.pagoEm?'Paga':'Aguardando pagamento'}))))})));
 }
