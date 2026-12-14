@@ -145,7 +145,7 @@ async function boot(){
       else{const sn=await getDoc(doc(fs,'gb_acessos',meEmail));if(!sn.exists()){err='noaccess';loading=false;render();return}papel=sn.data().papel==='editar'?'editar':'ver'}
     }catch(e){err='noaccess';loading=false;render();return}
     unsub=onSnapshot(collection(fs,'gb_lancamentos'),snap=>{
-      items=snap.docs.map(d=>({...d.data(),id:d.id}));loading=false;err='';render();
+      items=snap.docs.map(d=>({...d.data(),id:d.id})).filter(x=>!x.tipo);loading=false;err='';render();
     },e=>{err=e.code||'x';loading=false;render()});
   });
 }
