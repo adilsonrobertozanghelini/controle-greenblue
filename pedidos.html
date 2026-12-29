@@ -85,6 +85,7 @@ input.bad{border-color:var(--danger);outline:1px solid var(--danger)}
 .irow{border:1px solid var(--line);border-radius:8px;padding:8px;flex-wrap:nowrap}
 .irow input[type=checkbox]{width:20px;min-height:20px;flex:none}
 .t-parc{color:var(--warn)}
+.fld.hl>span{color:var(--accent);font-weight:700}.fld.hl input{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface))}
 </style></head><body>
 <div class="wrap" id="app"></div>
 <div id="sheet"></div>
@@ -161,8 +162,8 @@ async function backfillSeq(){
 }
 
 // ---------- cálculos ----------
-const itCalc=it=>{const q=+it.qtd||0,custo=q*(+it.compra||0),rec=q*(+it.venda||0),icms=rec*(+it.icmsPct||0)/100,fr=+it.frete||0,desp=custo+icms+fr;return{custo,rec,icms,fr,desp,lucro:rec-desp}};
-const pedCalc=p=>{const a={custo:0,rec:0,icms:0,fr:0,desp:0,lucro:0};for(const it of p.itens||[]){const c=itCalc(it);for(const k in a)a[k]+=c[k]}a.pct=a.rec?a.lucro/a.rec:0;return a};
+const itCalc=it=>{const q=+it.qtd||0,custo=q*(+it.compra||0),ipi=custo*(+it.ipiPct||0)/100,rec=q*(+it.venda||0),icms=rec*(+it.icmsPct||0)/100,fr=+it.frete||0,desp=custo+ipi+icms+fr;return{custo,ipi,rec,icms,fr,desp,lucro:rec-desp}};
+const pedCalc=p=>{const a={custo:0,ipi:0,rec:0,icms:0,fr:0,desp:0,lucro:0};for(const it of p.itens||[]){const c=itCalc(it);for(const k in a)a[k]+=c[k]}a.pct=a.rec?a.lucro/a.rec:0;return a};
 function pedStatus(p){
   if(p.naoAprovado)return 'na';
   const its=p.itens||[];const tot=its.reduce((s,i)=>s+(+i.qtd||0),0);
@@ -289,7 +290,7 @@ function pedRow(p){
   return h('div',{class:'card'},h('div',{class:'row',tabindex:'0',role:'button',onclick:()=>openPedido(p),onkeydown:e=>{if(e.key==='Enter')openPedido(p)}},
     h('div',{class:'l'},h('span',{class:'cod',text:'Pedido '+pn(p)+(pcli(p)?' · cliente '+pcli(p):'')+' · '+its.length+(its.length===1?' item':' itens')}),
       its.map(i=>h('span',{class:'desc',text:(i.codigo||'?')+(i.descricao?' — '+i.descricao:'')+' ×'+nf(i.qtd)})),
-      h('span',{class:'meta',text:[cadOf(p)?'Cadastro '+fd(cadOf(p)):'','venda '+money(c.rec),'frete '+money(c.fr)].filter(Boolean).join(' · ')}),
+      h('span',{class:'meta',text:[cadOf(p)?'Cadastro '+fd(cadOf(p)):'','venda '+money(c.rec),'frete '+money(c.fr),c.ipi?'IPI na compra '+money(c.ipi):''].filter(Boolean).join(' · ')}),
       h('span',{class:'meta',text:ns.length?ns.map(n=>'Nota '+(n.numero||'?')+(n.pagoEm?' (paga)':' (a receber)')).join(' · '):'Nenhuma nota emitida'})),
     h('div',{class:'r'},h('span',{class:'val '+(c.lucro<0?'neg':'pos'),text:money(c.lucro)}),h('span',{class:'meta',text:pctf(c.pct)+' de lucro'}),
       h('span',{class:'tag t-'+st,text:STL[st]}),
@@ -381,8 +382,8 @@ function openProduto(p,opts={}){
 // ---------- pedido ----------
 const notaTxt=it=>[it.ncm?'NCM '+it.ncm:'',it.descNota?'Na nota: '+it.descNota:''].filter(Boolean).join(' · ');
 const sitOf=p=>p?(p.naoAprovado?'na':p.comprado?'co':p.aprovado?'ap':p.enviado?'en':''):'';
-const newItem=()=>({id:rid(),produtoId:'',codigo:'',descricao:'',descNota:'',ncm:'',qtd:'1',compra:'',venda:'',icms:'4',frete:'',cotacao:'',link:'',auto:true});
-const itemFrom=it=>({id:it.id,produtoId:it.produtoId||'',codigo:it.codigo||'',descricao:it.descricao||'',descNota:it.descNota||'',ncm:it.ncm||'',qtd:numIn(it.qtd)||'0',compra:numIn(it.compra),venda:numIn(it.venda),icms:numIn(it.icmsPct)||'0',frete:numIn(it.frete),cotacao:it.cotacao||'',link:it.link||'',auto:!(+it.venda)});
+const newItem=()=>({id:rid(),produtoId:'',codigo:'',descricao:'',descNota:'',ncm:'',qtd:'1',compra:'',ipi:'',venda:'',icms:'4',frete:'',cotacao:'',link:'',auto:true});
+const itemFrom=it=>({id:it.id,produtoId:it.produtoId||'',codigo:it.codigo||'',descricao:it.descricao||'',descNota:it.descNota||'',ncm:it.ncm||'',qtd:numIn(it.qtd)||'0',compra:numIn(it.compra),ipi:numIn(it.ipiPct),venda:numIn(it.venda),icms:numIn(it.icmsPct)||'0',frete:numIn(it.frete),cotacao:it.cotacao||'',link:it.link||'',auto:!(+it.venda)});
 
 function openPedido(p,init){
   const sheet=$('#sheet');sheet.textContent='';
@@ -399,7 +400,7 @@ function openPedido(p,init){
   if(ro){Object.values(f).forEach(i=>i.disabled=true);margem.disabled=true}
   const er=h('div',{class:'err',role:'alert'});
   const L=(t,el)=>h('label',{class:'fld'},h('span',{text:t}),el);
-  const num=it=>({qtd:parseBR(it.qtd),compra:parseBR(it.compra),venda:parseBR(it.venda),icmsPct:parseBR(it.icms),frete:parseBR(it.frete)});
+  const num=it=>({qtd:parseBR(it.qtd),compra:parseBR(it.compra),ipiPct:parseBR(it.ipi),venda:parseBR(it.venda),icmsPct:parseBR(it.icms),frete:parseBR(it.frete)});
   const snap=()=>JSON.stringify([f.numero.value,f.cadastro.value,f.sit.value,f.obs.value,d.itens.map(({auto,...r})=>r)]);
   let base=snap();
   const close=()=>{sheet.textContent='';$('#sheet2').textContent=''};
@@ -409,17 +410,17 @@ function openPedido(p,init){
   const updTotals=()=>{
     const c=pedCalc({itens:d.itens.map(num)});totals.textContent='';
     const ln=(a,b,cls)=>h('div',{class:cls||''},h('span',{text:a}),h('span',{text:b}));
-    totals.append(ln('Custo dos produtos',money(c.custo)),ln('ICMS',money(c.icms)),ln('Frete',money(c.fr)),ln('Despesas',money(c.desp)),ln('Receita de venda',money(c.rec)),
+    totals.append(ln('Custo dos produtos',money(c.custo)),c.ipi?ln('IPI na compra',money(c.ipi),'ipi'):'',ln('ICMS',money(c.icms)),ln('Frete',money(c.fr)),ln('Despesas',money(c.desp)),ln('Receita de venda',money(c.rec)),
       h('div',{class:'big '+(c.lucro<0?'neg':'pos')},h('span',{text:'Lucro do pedido'}),h('span',{text:money(c.lucro)})),ln('% de lucro (sobre a venda)',pctf(c.pct)));
   };
   const sugere=it=>{const n=num(it),mg=Math.min(Math.max(parseBR(margem.value),0),90)/100,den=1-mg-(n.icmsPct||0)/100;
-    if(!n.qtd||!n.compra||den<=0)return 0;return Math.ceil(((n.compra+n.frete/n.qtd)/den)*100-1e-9)/100};
+    if(!n.qtd||!n.compra||den<=0)return 0;return Math.ceil(((n.compra*(1+(n.ipiPct||0)/100)+n.frete/n.qtd)/den)*100-1e-9)/100};
   const uis=new Map();
   const updItem=it=>{const u=uis.get(it.id);if(!u)return;const c=itCalc(num(it));
-    u.calc.textContent='Lucro do item '+money(c.lucro)+' · '+pctf(c.rec?c.lucro/c.rec:0)+' · custo '+money(c.custo)+' · venda '+money(c.rec)};
+    u.calc.textContent='Lucro do item '+money(c.lucro)+' · '+pctf(c.rec?c.lucro/c.rec:0)+' · custo '+money(c.custo)+(c.ipi?' + IPI '+money(c.ipi):'')+' · venda '+money(c.rec)};
   const onChange=(it,k)=>{
     if(k==='venda')it.auto=false;
-    if(['qtd','compra','icms','frete'].includes(k)&&it.auto){const v=sugere(it);it.venda=v?numIn(v):'';uis.get(it.id).venda.value=it.venda}
+    if(['qtd','compra','ipi','icms','frete'].includes(k)&&it.auto){const v=sugere(it);it.venda=v?numIn(v):'';uis.get(it.id).venda.value=it.venda}
     updItem(it);updTotals();
   };
   margem.addEventListener('input',()=>{for(const it of d.itens){it.auto=true;const v=sugere(it);it.venda=v?numIn(v):'';const u=uis.get(it.id);if(u)u.venda.value=it.venda;updItem(it)}updTotals()});
@@ -452,6 +453,7 @@ function openPedido(p,init){
     u.qtd.addEventListener('wheel',e=>{if(document.activeElement===u.qtd){e.preventDefault();step(e.deltaY<0?1:-1)}},{passive:false});
     u.qtd.addEventListener('keydown',e=>{if(e.key==='ArrowUp'){e.preventDefault();step(1)}else if(e.key==='ArrowDown'){e.preventDefault();step(-1)}});
     u.compra=inp('compra',{inputmode:'decimal',placeholder:'0,00'});
+    u.ipi=inp('ipi',{inputmode:'decimal',placeholder:'0,00'});
     u.venda=inp('venda',{inputmode:'decimal',placeholder:'0,00'});
     u.icms=inp('icms',{inputmode:'decimal',placeholder:'4,00'});
     u.frete=inp('frete',{inputmode:'decimal',placeholder:'0,00'});
@@ -465,7 +467,8 @@ function openPedido(p,init){
       h('div',{class:'foot'},h('strong',{text:'Item '+(i+1)}),del),
       L('Produto',u.prod),h('div',{class:'acts'},novo,edit),u.nota,
       h('div',{class:'g2'},L('Quantidade',h('div',{class:'stepper'},h('button',{class:'btn',type:'button',text:'−','aria-label':'Diminuir',disabled:ro,onclick:()=>step(-1)}),u.qtd,h('button',{class:'btn',type:'button',text:'+','aria-label':'Aumentar',disabled:ro,onclick:()=>step(1)}))),L('Frete deste item (R$, total)',u.frete)),
-      h('div',{class:'g3'},L('Compra (unit.)',u.compra),L('Venda (unit.)',u.venda),L('ICMS (%)',u.icms)),
+      h('div',{class:'g2'},L('Compra (unit.)',u.compra),h('label',{class:'fld hl'},h('span',{text:'IPI na compra (%)'}),u.ipi)),
+      h('div',{class:'g2'},L('Venda (unit.)',u.venda),L('ICMS na venda (%)',u.icms)),
       h('div',{class:'g2'},L('Nº da cotação',u.cotacao),L('Link do site da compra',u.link)),
       safeUrl(it.link)?h('div',{class:'acts'},h('a',{class:'btn small',href:safeUrl(it.link),target:'_blank',rel:'noopener noreferrer',text:'Abrir site'})):null,
       u.calc);
@@ -494,7 +497,7 @@ function openPedido(p,init){
         if(!cur){er.textContent='O item '+(old.codigo||'')+' já está em nota fiscal. Tire-o da nota antes de removê-lo.';return}
         if(parseBR(cur.qtd)<fq-1e-9){er.textContent='O item '+(old.codigo||'')+' tem '+nf(fq)+' unidade(s) em nota. A quantidade não pode ficar menor.';return}}
     }
-    const itensDoc=d.itens.map(it=>({id:it.id,produtoId:it.produtoId,codigo:it.codigo,descricao:it.descricao,descNota:it.descNota,ncm:it.ncm||'',qtd:parseBR(it.qtd),compra:parseBR(it.compra),venda:parseBR(it.venda),icmsPct:parseBR(it.icms),frete:parseBR(it.frete),cotacao:it.cotacao.trim(),link:safeUrl(it.link)}));
+    const itensDoc=d.itens.map(it=>({id:it.id,produtoId:it.produtoId,codigo:it.codigo,descricao:it.descricao,descNota:it.descNota,ncm:it.ncm||'',qtd:parseBR(it.qtd),compra:parseBR(it.compra),ipiPct:parseBR(it.ipi),venda:parseBR(it.venda),icmsPct:parseBR(it.icms),frete:parseBR(it.frete),cotacao:it.cotacao.trim(),link:safeUrl(it.link)}));
     const s=f.sit.value;
     const data={tipo:'pedido',seq:p?.seq||nextSeq(),pedidoCliente:f.numero.value.trim(),cadastro:f.cadastro.value,obs:f.obs.value.trim(),...FL(['en','ap','co'].includes(s),s==='ap'||s==='co',s==='co',s==='na'),itens:itensDoc};
     try{const now=Date.now();
@@ -643,12 +646,12 @@ async function migrar(){
 
 // ---------- exportar ----------
 function exportCsv(list){
-  const hd=['Pedido','Pedido do cliente','Cadastro','Situação','Código','Descrição','NCM','Descrição da nota','Qtd','Compra unit.','Venda unit.','ICMS %','ICMS R$','Frete','Nº cotação','Link do site','Custo','Despesas','Receita','Lucro','% lucro','Notas'];
+  const hd=['Pedido','Pedido do cliente','Cadastro','Situação','Código','Descrição','NCM','Descrição da nota','Qtd','Compra unit.','IPI %','IPI R$','Venda unit.','ICMS %','ICMS R$','Frete','Nº cotação','Link do site','Custo','Despesas','Receita','Lucro','% lucro','Notas'];
   const n=v=>String(Math.round((+v||0)*100)/100).replace('.',',');
   const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const rows=[];
   for(const p of list){const st=STL[pedStatus(p)],ns=notasOf(p).map(x=>x.numero).join(' + ');
-    for(const it of p.itens||[]){const c=itCalc(it);rows.push([p.seq,pcli(p),fd(cadOf(p)),st,it.codigo,it.descricao,it.ncm,it.descNota,n(it.qtd),n(it.compra),n(it.venda),n(it.icmsPct),n(c.icms),n(it.frete),it.cotacao,it.link,n(c.custo),n(c.desp),n(c.rec),n(c.lucro),n(c.rec?c.lucro/c.rec*100:0),ns].map(q).join(';'))}}
+    for(const it of p.itens||[]){const c=itCalc(it);rows.push([p.seq,pcli(p),fd(cadOf(p)),st,it.codigo,it.descricao,it.ncm,it.descNota,n(it.qtd),n(it.compra),n(it.ipiPct),n(c.ipi),n(it.venda),n(it.icmsPct),n(c.icms),n(it.frete),it.cotacao,it.link,n(c.custo),n(c.desp),n(c.rec),n(c.lucro),n(c.rec?c.lucro/c.rec*100:0),ns].map(q).join(';'))}}
   const blob=new Blob(['﻿'+[hd.map(q).join(';'),...rows].join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=h('a',{href:URL.createObjectURL(blob),download:'controle-green-blue.csv'});document.body.append(a);a.click();a.remove();
 }
